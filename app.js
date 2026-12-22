@@ -1,0 +1,368 @@
+'use strict';
+const $ = s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const icon=(name,cls='')=>`<svg aria-hidden="true" class="${cls}"><use href="#${name}"/></svg>`;
+const art=(id,small=false)=>'assets/'+id+(small?'-s':'')+'.webp';
+const find=id=>works.find(w=>w.id===Number(id));
+const mobile=matchMedia('(max-width:720px)');
+const panel=$('#panel'), full=$('#full'), collection=$('#collection');
+const state={group:-1, frame:false, delivery:false, city:'', work:null, media:0, gallery:false, galleryIndex:0};
+const isDemo=w=>!w.sold&&w.id===3930;
+function keepShortWords(root){
+  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+  while(walker.nextNode()){
+    const node=walker.currentNode;
+    if(node.parentElement.closest('script,style,textarea'))continue;
+    node.data=node.data.replace(/(?<![\p{L}\p{N}])(?:а|и|в|во|к|ко|на|с|со|у|о|об|от|до|за|из|по|не|ни|но|да|же|ли|бы|для|без|при|над|под|или|что)[ \t]+(?=[\p{L}\p{N}«])/giu,match=>match.trimEnd()+'\u00a0');
+  }
+}
+// Optical adjustments for the display face's largest Cyrillic side-bearing pairs.
+const opticalPairs={'ро':-.065,'ре':-.055,'ра':-.05,'ру':-.045,'бо':-.04,'бе':-.04,'ба':-.035,'од':-.035,'оо':-.045,'ое':-.035,'об':-.025};
+function opticalKerning(root){
+  const headings=root.querySelectorAll('.series-note h2,.info h2,.intro-subtitle,.photo-nav h2,.colophon-motto');
+  headings.forEach(heading=>{
+    if(heading.dataset.optical)return;
+    heading.dataset.optical='true';
+    const walker=document.createTreeWalker(heading,NodeFilter.SHOW_TEXT);
+    const nodes=[];while(walker.nextNode())nodes.push(walker.currentNode);
+    nodes.forEach(node=>{
+      if(node.parentElement.closest('sup'))return;
+      const letters=[...node.data];const fragment=document.createDocumentFragment();let plain='';
+      letters.forEach((letter,i)=>{
+        const adjustment=opticalPairs[(letter+(letters[i+1]||'')).toLowerCase()];
+        if(!adjustment){plain+=letter;return}
+        if(plain){fragment.append(plain);plain=''}
+        const span=document.createElement('span');span.className='optical-kern';span.style.marginRight=adjustment+'em';span.textContent=letter;fragment.append(span);
+      });
+      if(plain)fragment.append(plain);
+      node.replaceWith(fragment);
+    });
+  });
+}
+function priceOf(w){return w.price?new Intl.NumberFormat('ru-RU').format(w.price)+' ₽':'По запросу'}
+function soldSticker(w){
+  if(!w.sold&&!isDemo(w))return '';
+  return `<span class="sold-sticker">Продано${isDemo(w)?'<small>Пример</small>':''}</span>`;
+}
+function card(w){
+  return `<article class="card">
+   <button class="open" data-open="${w.id}"><span class="num">№ ${w.number}</span>
+   <span class="art"><img src="${art(w.id,true)}" alt="" loading="${[3925,3929,3927].includes(w.id)?'eager':'lazy'}">${soldSticker(w)}</span>
+   <span class="caption">${w.title}</span><span class="grid-price">${w.format?`<span class="card-format">${w.format}</span><span class="price-separator" aria-hidden="true">·</span>`:''}<span>${w.sold?'Продано':priceOf(w)}</span></span></button>
+   ${w.photos.length?`<button class="mini" data-open="${w.id}" data-photo="1" aria-label="Принт на одежде — ${w.title}" title="Посмотреть на одежде"><img loading="lazy" src="${art('p'+w.photos[0],true)}" alt=""></button>`:''}
+  </article>`;
+}
+$('.tabs').innerHTML=['Все работы',...series.map(g=>g.title)].map((t,i)=>`<button data-group="${i-1}">${t}<sup>${i?series[i-1].works.length:works.length}</sup></button>`).join('');
+function render(){
+  $$('.tabs button').forEach(el=>el.setAttribute('aria-pressed',String(+el.dataset.group===state.group)));
+  collection.innerHTML=series.map((g,i)=>{
+    if(state.group!==-1&&state.group!==i)return '';
+    return `<section aria-label="${g.title}">
+    ${state.group===-1&&i===0?'':`<div class="series-note ${state.group===i?'first':''}"><h2>${g.title}<sup>${g.works.length}</sup></h2><p>${g.note}</p></div>`}
+    <div class="grid">${works.filter(w=>w.group===i).map(card).join('')}</div></section>`;
+  }).join('');
+  keepShortWords(collection); opticalKerning(collection);
+
+}
+const photoRatios={1:[524,640],2:[640,427],3:[640,427],4:[640,427],5:[640,414],21:[514,640]};
+const photoStrip=$('#photos');
+function archiveStripHTML(clone=false){
+  return archive.map(([n,alt])=>{
+    const [width,height]=photoRatios[n]||[640,640];
+    return `<button data-archive="${n}" ${clone?'data-clone="true" aria-hidden="true" tabindex="-1"':''}><img loading="lazy" src="${art('p'+n,true)}" width="${width}" height="${height}" alt="${clone?'':alt}"></button>`;
+  }).join('');
+}
+photoStrip.innerHTML=archiveStripHTML(true)+archiveStripHTML()+archiveStripHTML(true);
+const firstOriginal=photoStrip.querySelector('button:not([data-clone])');
+let archiveCycle=0,archiveScrollTimer=0;
+function repositionArchive(){
+  const nextCycle=firstOriginal.offsetLeft-photoStrip.firstElementChild.offsetLeft;
+  if(!nextCycle)return;
+  const ratio=archiveCycle?photoStrip.scrollLeft/archiveCycle-1:0;
+  archiveCycle=nextCycle;
+  photoStrip.scrollLeft=archiveCycle*(1+ratio);
+}
+function wrapArchive(){
+  if(!archiveCycle)return;
+  const x=photoStrip.scrollLeft;
+  if(x<archiveCycle-1||x>=archiveCycle*2-1){
+    photoStrip.scrollLeft=archiveCycle+((x-archiveCycle)%archiveCycle+archiveCycle)%archiveCycle;
+  }
+}
+repositionArchive();
+new ResizeObserver(repositionArchive).observe(photoStrip);
+photoStrip.addEventListener('scroll',()=>{
+  clearTimeout(archiveScrollTimer);
+  archiveScrollTimer=setTimeout(wrapArchive,160);
+},{passive:true});
+$('#contact').href=seller;
+render();
+const closeButton=`<button class="icon close" data-dismiss aria-label="Закрыть">${icon('cross')}</button>`;
+const arrows=`<button data-step="-1" aria-label="Предыдущий">${icon('arrow','left')}</button><button data-step="1" aria-label="Следующий">${icon('arrow')}</button>`;
+const topbar=(text,nav=false)=>`<div class="topline"><strong ${nav?'':'id="dialog-title"'}>${text}</strong><div class="row-actions">${nav?arrows:''}${closeButton}</div></div>`;
+function show(content,sheet=false){
+
+  panel.className=sheet?'sheet':'';
+  panel.innerHTML=content;
+  keepShortWords(panel); opticalKerning(panel);
+  if(!panel.open)panel.showModal();
+  panel.scrollTop=0;
+  panel.querySelector('[data-dismiss]').focus({preventScroll:true});
+}
+function list(){
+  return state.group<0||state.work?.group!==state.group?works:works.filter(w=>w.group===state.group);
+}
+function images(w){return [w.id,...w.photos.map(p=>'p'+p)]}
+function mediaHTML(w){
+  const items=images(w);
+  return `<button class="enlarge" data-enlarge aria-label="Увеличить изображение"><img src="${art(items[state.media])}" alt="${w.title}${state.media?' на одежде':''}">${state.media===0?soldSticker(w):''}${icon('zoom')}</button>
+  ${items.length>1?`<div class="media-choices">${items.map((id,i)=>`<button data-media="${i}" aria-pressed="${state.media===i}"><img src="${art(id,true)}" alt="${i?'Фото на одежде '+i:'Оригинал'}"></button>`).join('')}</div>`:''}`;
+}
+function product(id,media=0){
+  const w=find(id); if(!w)return;
+  state.work=w;state.media=media;
+  const demo=isDemo(w);
+  show(`<div class="topline product-tools"><div class="row-actions">${arrows}${closeButton}</div></div>`+`
+  <div class="product">
+    <div class="media">${mediaHTML(w)}</div>
+    <div class="info">
+      <div class="work-meta"><span>№ ${w.number}</span><span>${series[w.group].title}</span></div><div class="micro">Наталья Пастухова</div>
+      <h2 id="dialog-title">${w.title}</h2>
+
+      <dl>
+        <div><dt>Год</dt><dd>${w.year||'Уточняется'}</dd></div>
+        <div><dt>Формат</dt><dd>${w.format||'Уточняется'}</dd></div>
+        <div><dt>Материал</dt><dd>${w.material||'Уточняется'}</dd></div>
+      </dl>
+      <div class="price-line"><span>Цена</span><strong>${w.sold?'Продано':priceOf(w)}</strong></div>
+      ${demo?`<p class="demo-explanation">Пример оформления статуса. Наличие «Бизона» можно уточнить у Натальи.</p>`:''}
+      ${w.sold?'':`<div class="options">
+        <label class="option"><input id="frame" type="checkbox" ${state.frame?'checked':''}> С рамой</label>
+        <label class="option"><input id="delivery" type="checkbox" ${state.delivery?'checked':''}> С доставкой</label>
+      </div>
+      <input type="text" id="city" class="input" placeholder="Город доставки" autocomplete="address-level2" aria-label="Город доставки" maxlength="80" ${state.delivery?'':'hidden'}>
+      <div class="actionbar"><a class="primary" id="telegram" target="_blank" rel="noopener noreferrer">Запросить в Telegram ${icon('external')}</a></div>
+      <button id="copy" type="button" class="copy-request" aria-live="polite"></button>
+      <textarea id="message" aria-label="Текст заявки" readonly hidden></textarea>`}
+    </div>
+  </div>`);
+  if(!w.sold){$('#city').value=state.city;message()}
+}
+function help(){
+  state.work=null;
+  show(topbar('Как купить')+`<div class="inset help">
+   <p>В каталоге продаются оригиналы на бумаге. Футболки и свитшоты на снимках — из архива марки</p>
+   <p>Откройте рисунок и отметьте, нужны ли вам рама и доставка. Нажмите «Запросить в Telegram» и отправьте Наталье сообщение с номером работы</p>
+   <p>Если в чате не появится черновик, вернитесь к рисунку и нажмите «Скопировать заявку»</p>
+   <p>Наталья подтвердит наличие, год, формат листа и условия передачи</p>
+   <button class="primary" data-catalog>К работам ${icon('arrow')}</button>
+   <a class="secondary" href="${seller}" target="_blank" rel="noopener noreferrer">Написать Наталье ${icon('external')}</a>
+  </div>`,true);
+}
+function request(){
+  const w=state.work;
+  return [`Наталья, здравствуйте! Хочу купить оригинал № ${w.number} «${w.title}» из коллекции Hello Pepe ${state.frame?'с рамой':'без рамы'}.`,
+    state.delivery?'Нужна доставка'+(state.city.trim()?' ('+state.city.trim()+')':'')+'.':'Доставка не нужна.',
+    'Подскажите, пожалуйста, работа ещё в продаже? Можно уточнить формат и условия покупки?'].join('\n');
+}
+function message(){
+  if(!$('#message'))return;
+  $('#message').value=request();
+  $('#telegram').href=seller+'?text='+encodeURIComponent(request());
+  $('#copy').innerHTML=icon('copy-icon')+' Скопировать заявку';
+}
+async function copy(){
+  const el=$('#message');let copied=false;
+  try{await navigator.clipboard.writeText(el.value);copied=true}catch{
+    el.hidden=false;el.focus();el.select();el.setSelectionRange(0,el.value.length);
+    try{copied=document.execCommand('copy')}catch{}
+    el.hidden=copied;
+  }
+  if($('#copy'))$('#copy').textContent=copied?'Заявка скопирована':'Выделите текст и скопируйте его';
+}
+function showFull(index,archiveMode){
+  state.gallery=archiveMode;
+  const w=state.work;
+  const entries=archiveMode?archive.map(([id,text])=>['p'+id,text]):images(w).map((id,i)=>[id,i?'На одежде':'Рисунок № '+w.number]);
+  state.galleryIndex=(index+entries.length)%entries.length;
+  const [id,text]=entries[state.galleryIndex];
+  const matched=archiveMode?works.find(v=>v.photos.includes(+id.slice(1))):null;
+  full.innerHTML=topbar((state.galleryIndex+1)+' / '+entries.length,entries.length>1)+`
+    <div class="viewport"><img data-zoom src="${art(id)}" alt="${text}"></div>
+    <div class="return">${matched?`<button data-match="${matched.id}">${matched.title} · № ${matched.number} ↗</button>`:text}</div>`;
+  keepShortWords(full);
+  if(!full.open)full.showModal();
+}
+function step(n){
+  if(full.open)showFull(state.galleryIndex+n,state.gallery);
+  else if(panel.open&&state.work){
+    const l=list();product(l[(l.indexOf(state.work)+l.length+n)%l.length].id,0);
+  }
+}
+function dismiss(){
+  if(full.open)full.close();
+
+  else panel.close();
+}
+panel.oncancel=e=>{e.preventDefault();dismiss()};
+panel.onclose=()=>{if(!panel.open){state.work=null}};
+document.addEventListener('keydown',e=>{
+ if(e.target.matches('input,textarea')||!(full.open||panel.open))return;
+ if(['ArrowRight','ArrowLeft'].includes(e.key))step(e.key==='ArrowRight'?1:-1);
+});
+document.addEventListener('change',e=>{
+  const el=e.target;
+  if(el.id==='frame'){state.frame=el.checked;message()}
+  if(el.id==='delivery'){state.delivery=el.checked;$('#city').hidden=!el.checked;message()}
+});
+document.addEventListener('input',e=>{if(e.target.id==='city'){state.city=e.target.value;message()}});
+document.addEventListener('click',e=>{
+  if(e.target===panel){
+    const r=panel.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dismiss();
+    return;
+  }
+  const b=e.target.closest('button,a,[data-zoom]');if(!b)return;
+  const d=b.dataset;
+  if('group' in d){state.group=+d.group; render();b.scrollIntoView({block:'nearest',inline:'center'})}
+  if('size' in d){collection.classList.toggle('large',d.size==='large');$$('[data-size]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))}
+  if(d.open)product(d.open,+d.photo||0);
+  if('help' in d)help();
+  if('catalog' in d){panel.close();$('#catalog').scrollIntoView()}
+  if('dismiss' in d)dismiss();
+  if('media' in d){state.media=+d.media;$('.media').innerHTML=mediaHTML(state.work)}
+  if('enlarge' in d)showFull(state.media,false);
+  if('archive' in d)showFull(archive.findIndex(a=>a[0]===+d.archive),true);
+  if('zoom' in d){
+    const v=b.parentElement, r=b.getBoundingClientRect(), x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
+    if(v.classList.toggle('zoom')){v.scrollLeft=x*b.offsetWidth-v.clientWidth/2;v.scrollTop=y*b.offsetHeight-v.clientHeight/2}
+  }
+  if(d.step)step(+d.step);
+  if(d.match){full.close();product(d.match)}
+  if(d.scroll){const strip=$('#photos');strip.scrollBy({left:+d.scroll*strip.clientWidth*.86,behavior:'smooth'})}
+  if(b.id==='copy')copy();
+});
+
+
+// Select archive photographs independently and exclude their matching drawings.
+function shuffled(items){
+  const copy=[...items];
+  for(let i=copy.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[copy[i],copy[j]]=[copy[j],copy[i]]}
+  return copy;
+}
+function buildCollage(){
+  const chosenPhotos=shuffled(archive.filter(([id])=>id!==1&&id!==17)).slice(0,4);
+  const photoIds=new Set(chosenPhotos.map(([id])=>id));
+  const chosenWorks=shuffled(works.filter(w=>!w.photos.some(id=>photoIds.has(id))&&!(w.id===3924&&photoIds.has(2)))).slice(0,5);
+  // Drawing slots remain separated even after mirroring and positional jitter.
+  // Archive photographs sit beneath them and may overlap the edges of the paper.
+  const desktopSlots=[
+    [1,20,14,38],[13,2,9,30],[48,0,14,24],[66,1,9,26],
+    [82,32,16,40],[90,57,9,39],[12,66,17,31],[31.5,73,9,26],[43.5,80,7.5,19]
+  ];
+  // The central images connect all parts of the mobile collage. Artwork slots do not touch.
+  const mobileLayouts=[
+    [[17,16,43,39],[5,0,25,39],[49,14,47,39],[65,17,27,38],[1,46,43,48],[33,23,26,36],[34,54,54,43],[54,65,28,33],[7,59,22,39]],
+    [[17,15,48,43],[5,1,25,38],[52,20,45,37],[73,23,23,36],[0,49,44,46],[38,20,24,34],[31,52,55,44],[44,63,25,36],[7,59,24,38]],
+    [[15,14,46,43],[3,0,25,36],[44,22,52,39],[70,14,25,36],[1,44,45,48],[37,16,25,41],[32,57,60,39],[58,63,27,36],[6,57,27,39]]
+  ];
+  const mobileSlots=mobileLayouts[Math.floor(Math.random()*mobileLayouts.length)];
+  const mirror=Math.random()<.5;
+  const pieces=chosenPhotos.flatMap(([id,title],i)=>[{kind:'photo',id,title},{kind:'art',id:chosenWorks[i].id,title:chosenWorks[i].title}]);
+  pieces.push({kind:'art',id:chosenWorks[4].id,title:chosenWorks[4].title});
+  const collage=$('.intro-collage');
+  pieces.forEach((piece,i)=>{
+    const button=document.createElement('button');
+    button.className=`collage-${piece.kind} c${i+1}`;
+    const image=document.createElement('img');
+    image.src=art(piece.kind==='photo'?'p'+piece.id:piece.id,true);
+    image.alt=piece.kind==='photo'?`Архивная фотография: ${piece.title}`:piece.title;
+    button.setAttribute('aria-label',image.alt);
+    button.dataset[piece.kind==='photo'?'archive':'open']=piece.id;
+    for(const [j,key] of ['desktop','mobile'].entries()){
+      let [x,y,w,h]=(j===0?desktopSlots:mobileSlots)[i];
+      if(key==="mobile"){
+        const scale=piece.kind==="photo"?.84+Math.random()*.10:.90+Math.random()*.07;
+        x+=w*(1-scale)/2;y+=h*(1-scale)/2;w*=scale;h*=scale;
+      }
+      x=key==="mobile"&&mirror?100-x-w:x;
+      if(key==="mobile"&&mirror&&i===1)y+=14;
+      x=Math.max(0,Math.min(100-w,x+(Math.random()-.5)*2));
+      y=Math.max(0,Math.min(100-h,y+(Math.random()-.5)*4));
+      for(const [name,value] of [['x',x],['y',y],['w',w],['h',h]])button.style.setProperty(`--${key}-${name}`,value+'%');
+    }
+    button.style.setProperty('--delay',`${i*115+80}ms`);
+    button.append(image);collage.append(button);
+  });
+}
+function trimCollageSlivers(){
+  const stage=$('.intro-collage');
+  const artwork=[...stage.querySelectorAll('.collage-art')].map(button=>{
+    const img=button.querySelector('img');
+    const scale=Math.min(button.offsetWidth/img.naturalWidth,button.offsetHeight/img.naturalHeight);
+    const w=img.naturalWidth*scale,h=img.naturalHeight*scale;
+    const left=button.offsetLeft+(button.offsetWidth-w)/2,top=button.offsetTop+(button.offsetHeight-h)/2;
+    return {left,top,right:left+w,bottom:top+h};
+  });
+  const gap=Math.max(6,Math.min(14,stage.clientWidth*.018));
+  stage.querySelectorAll('.collage-photo').forEach(button=>{
+    const left=button.offsetLeft,top=button.offsetTop,right=left+button.offsetWidth,bottom=top+button.offsetHeight;
+    let t=0,r=0,b=0,l=0;
+    artwork.forEach(a=>{
+      if(left>=a.right||right<=a.left||top>=a.bottom||bottom<=a.top)return;
+      if(left<a.left&&a.left-left<gap)l=Math.max(l,a.left-left+2);
+      if(right>a.right&&right-a.right<gap)r=Math.max(r,right-a.right+2);
+      if(top<a.top&&a.top-top<gap)t=Math.max(t,a.top-top+2);
+      if(bottom>a.bottom&&bottom-a.bottom<gap)b=Math.max(b,bottom-a.bottom+2);
+    });
+    button.style.clipPath=`inset(${t}px ${r}px ${b}px ${l}px)`;
+  });
+}
+buildCollage();
+const collageImages=$$('.intro-collage img');
+Promise.allSettled(collageImages.map(img=>img.decode())).then(()=>{
+  trimCollageSlivers();
+  new ResizeObserver(trimCollageSlivers).observe($('.intro-collage'));
+});
+keepShortWords(document.body); opticalKerning(document.body);
+
+// Mobile reveals each remaining image once, retaining the completed composition.
+if(new URLSearchParams(location.search).get('collage')!=='auto'){
+  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  const windowEl=$('.intro-scroll-window');
+  const photos=$$('.intro-collage button').sort((a,b)=>Number(a.className.match(/\bc(\d+)\b/)[1])-Number(b.className.match(/\bc(\d+)\b/)[1]));
+  let frame=0, revealed=3;
+  function updateCollage(){
+    frame=0;
+    const active=mobile.matches&&!reducedMotion.matches;
+    document.body.classList.toggle('scroll-collage',active);
+    if(!active)return;
+    const distance=Math.min(160,Math.max(100,Math.round(innerHeight*.17)));
+
+    const top=$('header').getBoundingClientRect().bottom;
+    const progress=Math.max(0,Math.min(1,(top-windowEl.getBoundingClientRect().top)/distance));
+    revealed=Math.max(revealed,Math.min(photos.length,3+(progress>0?1+Math.floor(progress*(photos.length-4)+.001):0)));
+    photos.forEach((photo,i)=>{
+      const reveal=i<revealed?1:0;
+      photo.style.setProperty('--reveal',reveal);
+      photo.dataset.hidden=String(reveal===0);
+    });
+  }
+  function scheduleCollage(){if(!frame)frame=requestAnimationFrame(updateCollage)}
+  addEventListener('scroll',scheduleCollage,{passive:true});
+  addEventListener('resize',scheduleCollage,{passive:true});
+  reducedMotion.addEventListener('change',scheduleCollage);
+  updateCollage();
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
