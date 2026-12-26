@@ -19,13 +19,14 @@
   <title>Hello Pepe — оригиналы принтов Натальи Пастуховой</title>
   <link rel="preload" as="font" type="font/woff" href="assets/Rene-Regular.woff" crossorigin>
   <link rel="preload" as="font" type="font/woff2" href="assets/InterVariable.woff2" crossorigin>
-  <link rel="stylesheet" href="style.css?v=33">
+  <link rel="stylesheet" href="style.css?v=34">
   <script defer src="catalog.js?v=19"></script>
   <script defer src="analytics.js?v=2"></script>
-  <script defer src="app.js?v=43"></script>
+  <script defer src="app.js?v=44"></script>
 </head>
 <body id="top">
 <svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
+  <symbol id="heart" viewBox="0 0 24 24"><path d="M12 21 3.3 12.2C-2 6.1 6.4-1.6 12 5.2 17.6-1.6 26 6.1 20.7 12.2Z"/></symbol>
   <symbol id="cross" viewBox="0 0 24 24"><path d="M4 4l16 16M20 4 4 20"/></symbol>
   <symbol id="arrow" viewBox="0 0 24 24"><path d="M1 12h21M13 3l9 9-9 9"/></symbol>
   <symbol id="external" viewBox="0 0 24 24"><path d="M4 20 20 4M5 4h15v15"/></symbol>
@@ -36,7 +37,9 @@
   <nav class="bar" aria-label="Навигация">
     <a class="home" href="#catalog"><span>Каталог работ</span></a>
     <a href="#archive"><span>Фотоархив марки</span></a>
-    <button data-help><span>Как купить</span></button>
+    <button type="button" data-favorites aria-controls="collection" aria-pressed="false" aria-label="Избранное, 0" title="Избранное">
+      <svg aria-hidden="true"><use href="#heart"/></svg><span>Избранное</span><sup>0</sup>
+    </button>
   </nav>
 </header>
 <main>
@@ -55,6 +58,7 @@
   </section>
   </div>
   <div class="toolbar" id="catalog">
+    <button type="button" data-return-catalog hidden>← К каталогу</button>
     <div class="tabs" aria-label="Серии" role="group"></div>
     <div class="layout" role="group" aria-label="Масштаб каталога">
       <button data-size="large" title="Крупные работы" aria-label="Крупные работы" aria-pressed="false"><i></i></button>

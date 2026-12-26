@@ -118,12 +118,68 @@ function observeSoldStickers(){
     soldStickerObserver.observe(image);
   });
 }
+const favoriteKey='hello-pepe-favorites';
+const favoriteMenu=$('[data-favorites]');
+let viewingFavorites=false;
+let canPersist=true;
+function readFavorites(){
+  try{
+    const ids=JSON.parse(localStorage.getItem(favoriteKey)||'[]');
+    if(Array.isArray(ids))return new Set(ids.filter(id=>Number.isInteger(id)&&find(id)));
+  }catch{ /* A new selection can still be kept for this page. */ }
+  return new Set();
+}
+let favorites=readFavorites();
+function favoriteLabel(w){
+  return (favorites.has(w.id)?'Убрать из избранного':'В избранное')+' · '+w.title;
+}
+function favoriteButton(w){
+  return `<button type="button" class="favorite" data-favorite="${w.id}" aria-pressed="${favorites.has(w.id)}" aria-label="${escapeHTML(favoriteLabel(w))}">${icon('heart')}</button>`;
+}
+function refreshFavorites(){
+  favoriteMenu.querySelector('sup').textContent=favorites.size;
+  favoriteMenu.setAttribute('aria-label','Избранное, '+favorites.size);
+  favoriteMenu.classList.toggle('has-saved',favorites.size>0);
+  if(viewingFavorites)render();
+  $$('[data-favorite]').forEach(button=>{
+    const w=find(button.dataset.favorite);
+    button.setAttribute('aria-pressed',favorites.has(w.id));
+    button.setAttribute('aria-label',favoriteLabel(w));
+  });
+}
+function toggleFavorite(id){
+  if(!find(id))return;
+  if(favorites.has(id))favorites.delete(id);
+  else favorites.add(id);
+  try{
+    localStorage.setItem(favoriteKey,JSON.stringify([...favorites]));
+    canPersist=true;
+  }catch{canPersist=false}
+  refreshFavorites();
+}
+window.addEventListener('storage',e=>{
+  if(e.key!==favoriteKey&&e.key!==null)return;
+  favorites=readFavorites();
+  refreshFavorites();
+});
+function savedWorks(){return works.filter(w=>favorites.has(w.id))}
+function setFavoritesView(active){
+  viewingFavorites=active;
+  favoriteMenu.setAttribute('aria-pressed',active);
+  $('.tabs').hidden=active;
+  $('[data-return-catalog]').hidden=!active;
+  render();
+  $('#catalog').scrollIntoView();
+}
+refreshFavorites();
+
 function card(w){
   return `<article class="card">
    <button class="open" data-open="${w.id}"><span class="num">№ ${w.number}</span>
    <span class="art${showsStatus(w)?' sold-art'+(w.reserved?' reserved-art':''):''}"><img src="${art(w.id,true)}" alt="" loading="${!mobile.matches&&[3925,3929,3927].includes(w.id)?'eager':'lazy'}">${statusSticker(w)}</span>
    <span class="caption">${escapeHTML(w.title)}</span><span class="grid-price">${w.format?`<span class="card-format">${escapeHTML(w.format)}</span><span class="price-separator" aria-hidden="true">·</span>`:''}<span>${w.sold?'Продано':w.unavailable?'Не продаётся':priceOf(w)}</span></span></button>
    ${w.photos.length?`<button class="mini" data-open="${w.id}" data-photo="1" aria-label="Принт на одежде — ${escapeHTML(w.title)}" title="Посмотреть на одежде"><img loading="lazy" src="${art('p'+w.photos[0],true)}" alt=""></button>`:''}
+   ${favoriteButton(w)}
   </article>`;
 }
 $('.tabs').innerHTML=['Все работы',...series.map(g=>g.title)].map((t,i)=>`<button data-group="${i-1}">${t}<sup>${i?series[i-1].works.length:works.length}</sup></button>`).join('');
@@ -133,7 +189,15 @@ function render(){
     el.setAttribute('aria-pressed',String(group===state.group));
     el.querySelector('sup').textContent=group<0?works.length:works.filter(w=>w.group===group).length;
   });
-  collection.innerHTML=series.map((g,i)=>{
+  if(viewingFavorites){
+    const saved=savedWorks();
+    const hint=saved.length
+      ? (canPersist?'Сохранено в этом браузере':'Сохранено только до закрытия страницы')
+      : 'Нажмите на сердечко у рисунка, чтобы сохранить его здесь';
+    collection.innerHTML=`<section aria-label="Избранное">
+      <div class="series-note first"><h2>Избранное<sup>${saved.length}</sup></h2><p>${hint}</p></div>
+      <div class="grid">${saved.map(card).join('')}</div></section>`;
+  }else collection.innerHTML=series.map((g,i)=>{
     if(state.group!==-1&&state.group!==i)return '';
     return `<section aria-label="${g.title}">
     <div class="series-note ${state.group===i||i===0?'first':''}"><h2>${g.title}<sup>${works.filter(w=>w.group===i).length}</sup></h2></div>
@@ -191,6 +255,10 @@ function show(content,sheet=false){
   panel.querySelector('[data-dismiss]').focus({preventScroll:true});
 }
 function list(){
+  if(viewingFavorites){
+    const saved=savedWorks();
+    if(saved.length)return saved;
+  }
   return state.group<0||state.work?.group!==state.group?works:works.filter(w=>w.group===state.group);
 }
 function images(w){return [w.id,...w.photos.map(p=>'p'+p)]}
@@ -207,7 +275,7 @@ function product(id,media=0,track=true){
   if(track)trackGallery('work_open',w,media?'На одежде':'Оригинал');
   state.work=w;state.media=media;
   const demo=isDemo(w);
-  show(`<div class="topline product-tools"><div class="row-actions">${arrows}${closeButton}</div></div>`+`
+  show(`<div class="topline product-tools">${favoriteButton(w)}<div class="row-actions">${arrows}${closeButton}</div></div>`+`
   <div class="product">
     <div class="media">${mediaHTML(w)}</div>
     <div class="info">
@@ -238,16 +306,6 @@ function product(id,media=0,track=true){
     </div>
   </div>`);
   if(!w.sold&&!w.reserved&&!w.unavailable){$('#city').value=state.city;message()}
-}
-function help(){
-  trackGallery('help_open');
-  state.work=null;
-  show(topbar('Как купить')+`<div class="inset help">
-   <p>В продаже оригиналы рисунков на бумаге. На фото одежда из архива марки.</p>
-   <p>Выберите рисунок, отметьте раму, доставку и отправьте заявку в Telegram.</p>
-   <button class="primary" data-catalog>К работам ${icon('arrow')}</button>
-   <a class="secondary" href="${seller}" target="_blank" rel="noopener noreferrer">Написать в Telegram ${icon('external')}</a>
-  </div>`,true);
 }
 function request(){
   const w=state.work;
@@ -378,7 +436,10 @@ function showFull(index,archiveMode){
 function step(n){
   if(full.open)showFull(state.galleryIndex+n,state.gallery);
   else if(panel.open&&state.work){
-    const l=list();product(l[(l.indexOf(state.work)+l.length+n)%l.length].id,0);
+    const l=list();
+    const index=l.indexOf(state.work);
+    const next=index<0?(n>0?0:l.length-1):(index+l.length+n)%l.length;
+    product(l[next].id,0);
   }
 }
 function dismiss(){
@@ -438,8 +499,13 @@ document.addEventListener('click',e=>{
   if('group' in d){state.group=+d.group;trackGallery('series_view',null,state.group<0?'Все работы':series[state.group].title);render();b.scrollIntoView({block:'nearest',inline:'center'})}
   if('size' in d){collection.classList.toggle('large',d.size==='large');$$('[data-size]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))}
   if(d.open)product(d.open,+d.photo||0);
-  if('help' in d)help();
-  if('catalog' in d){panel.close();$('#catalog').scrollIntoView()}
+  if(d.favorite){toggleFavorite(Number(d.favorite));return}
+  if('favorites' in d){setFavoritesView(!viewingFavorites);return}
+  if('returnCatalog' in d||viewingFavorites&&b.matches('.bar .home')){
+    e.preventDefault();
+    setFavoritesView(false);
+    return;
+  }
   if('dismiss' in d)dismiss();
   if('media' in d){state.media=+d.media;trackGallery('media_view',state.work,state.media?'На одежде':'Оригинал');$('.media').innerHTML=mediaHTML(state.work);observeSoldStickers()}
   if('enlarge' in d)showFull(state.media,false);
